@@ -13,11 +13,17 @@ Set `KASHKA_API_KEY` to a private random value in your environment. Use the same
 ```sh
 docker run -d --name kashka -p 127.0.0.1:8000:8000 \
   -e KASHKA_API_KEY -e KASHKA_THREADS=2 -v kashka-data:/data \
-  ghcr.io/karilaa-dev/kashka-cpu:v2.0.0
+  ghcr.io/karilaa-dev/kashka-cpu:v2.1.0
 docker logs -f kashka
 ```
 
 The first run downloads about 1.43 GB of checksum-verified upstream files from GitHub to a named volume. Later starts can use the cache offline. Allow 4 GB of free disk space for the model, runtime and build cache. A 4 GB Linux host is a reasonable starting point for one server.
+
+### Loading on demand
+
+The API verifies the files on disk at startup. The first valid, authenticated chat request starts one inference worker and waits for the original FP32 model to load. Allow a few extra seconds for this first reply. Overlapping requests share the worker and run in order.
+
+After **three minutes** without work following the last completion, the worker exits and releases its memory. The API keeps listening. The next chat loads the cached files without downloading them again. Health checks, model discovery and rejected requests do not start the worker or extend its lifetime. The operating system may keep file data in reclaimable cache.
 
 ### Docker Compose
 
@@ -39,7 +45,7 @@ Compose reads the exported key. You can also copy `.env.example` to `.env` and c
 | Authentication | `Authorization: Bearer <KASHKA_API_KEY>` |
 | Chat | `POST /v1/chat/completions` |
 | Model discovery | `GET /v1/models` and `GET /v1/models/kashka` |
-| Readiness | `GET /health` returns `{"status":"ok"}` after loading. No authentication required. |
+| Readiness | `GET /health` returns `{"status":"ok"}` when the API is ready, including while idle. No authentication required. |
 
 Compose publishes the API on loopback by default. `KASHKA_API_BIND` and `KASHKA_API_PORT` control the host binding. For remote clients use a private network or an HTTPS reverse proxy. Keep the API key out of browser code.
 
@@ -147,7 +153,7 @@ To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kash
 
 ## Builds and provenance
 
-GitHub Actions builds the default image and runs offline tests on pushes to main and pull requests. A manual workflow run or version tag also runs the real model against PyTorch. A `vX.Y.Z` tag publishes the tested Docker archive and SHA-256 checksum to a public GitHub Release. The workflow then attempts to mirror the same image to GHCR. Registry access depends on package permissions.
+GitHub Actions builds the default image and runs offline tests on pushes to main and pull requests. A manual workflow run or version tag also checks the worker lifecycle with real weights and compares the model against PyTorch. A `vX.Y.Z` tag publishes the tested Docker archive and SHA-256 checksum to a public GitHub Release. The workflow then attempts to mirror the same image to GHCR. Registry access depends on package permissions.
 
 This independent packaging project pins [Kashka at a8dccb0](https://github.com/cryzzone/Kashka/tree/a8dccb0ffb5638802d15e43313d5318ce6b9e680). The [manifest](app/upstream.sha256) covers all fetched files. The public image and this repository omit the upstream source and weights. GitHub must serve them for first use. Upstream has no license file at the pinned revision. Check permissions before redistributing a bundled image.
 

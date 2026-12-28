@@ -1,13 +1,11 @@
 """A stateless, text-only OpenAI Chat Completions endpoint for Kashka."""
 
-import asyncio
 import hmac
 import json
 import time
 import uuid
 
 from aiohttp import web
-from engine import Completion
 
 MODEL = {
     "id": "kashka",
@@ -67,7 +65,7 @@ def conversation(messages):
     return "\n".join(system), history[-8:], "\n".join(pending)
 
 
-def options(data, decoder):
+def options(data):
     system, history, message = conversation(data.get("messages"))
     if "max_tokens" in data and "max_completion_tokens" in data:
         raise InvalidRequest("Specify only one token limit.")
@@ -101,30 +99,13 @@ def options(data, decoder):
         or any(not isinstance(s, str) or not s for s in stops)
     ):
         raise InvalidRequest("stop must be a string or a list of up to four strings.")
-    job = Completion(decoder, min(limit, 40), temperature, top_p, system)
-    return job, history, message, stops
-
-
-def complete(answer, tok, job, history, message, stops):
-    text = answer(tok, job, history, message, avoid=[a for _, a in history])
-    reason = "length" if job.hit_limit else "stop"
-    for stop in stops:
-        if stop in text:
-            text = text.partition(stop)[0]
-            reason = "stop"
-    # Filters can inflect words or substitute a fallback. Enforce the limit
-    # again on the actual response while preserving valid UTF-8.
-    tokens = tok.encode(text, add_special_tokens=False).ids
-    if len(tokens) > job.limit:
-        text = tok.decode(tokens[: job.limit]).rstrip("\ufffd")
-        tokens = tok.encode(text, add_special_tokens=False).ids
-        reason = "length"
-    usage = {
-        "prompt_tokens": job.prompt_tokens,
-        "completion_tokens": len(tokens),
-        "total_tokens": job.prompt_tokens + len(tokens),
+    settings = {
+        "limit": min(limit, 40),
+        "temperature": temperature,
+        "top_p": top_p,
+        "system": system,
     }
-    return text, reason, usage
+    return settings, history, message, stops
 
 
 async def stream_response(request, meta, text, reason, usage, include_usage):
@@ -160,10 +141,9 @@ async def stream_response(request, meta, text, reason, usage, include_usage):
     return response
 
 
-def create_app(key, answer, pair):
+def create_app(key, runtime):
     if not key:
         raise InvalidRequest("KASHKA_API_KEY is required.")
-    lock = asyncio.Lock()
     waiting = 0
 
     @web.middleware
@@ -193,7 +173,7 @@ def create_app(key, answer, pair):
                 raise InvalidRequest("Expected a JSON object.")
             if data.get("model") != MODEL["id"]:
                 return error("Use model 'kashka'.", 404, "model_not_found", "model")
-            args = options(data, pair[1])
+            args = options(data)
         except InvalidRequest as exc:
             return error(str(exc))
         except web.HTTPRequestEntityTooLarge:
@@ -211,10 +191,7 @@ def create_app(key, answer, pair):
             return error("Inference queue is full.", 429, "rate_limit_error")
         waiting += 1
         try:
-            async with lock:
-                text, reason, usage = await asyncio.to_thread(
-                    complete, answer, pair[0], *args
-                )
+            text, reason, usage = await runtime.submit(args)
         except Exception as exc:  # noqa: BLE001 - keep internal data out of API errors
             print(f"Inference error ({type(exc).__name__})")
             return error("Inference failed.", 500, "server_error")
@@ -244,6 +221,7 @@ def create_app(key, answer, pair):
         )
 
     app = web.Application(middlewares=[authorize], client_max_size=64 * 1024)
+    app.cleanup_ctx.append(runtime.lifecycle)
     app.router.add_get("/health", health)
     app.router.add_get("/v1/models", models)
     app.router.add_get("/v1/models/{name}", model)

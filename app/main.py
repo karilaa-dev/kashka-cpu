@@ -46,7 +46,7 @@ def main():
         "--tune", action="store_true", help="benchmark thread counts and CPU placement"
     )
     args = parser.parse_args()
-    api_key = os.environ.get("KASHKA_API_KEY", "").strip()
+    api_key = os.environ.pop("KASHKA_API_KEY", "").strip()
     if not (
         api_key
         or args.tune
@@ -72,6 +72,19 @@ def main():
         tune(cache / "model", threads)
         return
 
+    if not (args.benchmark or args.test or args.prompt is not None):
+        from aiohttp import web
+        from api import create_app
+        from inference import Runtime
+
+        web.run_app(
+            create_app(api_key, Runtime(cache, threads)),
+            host="0.0.0.0",
+            port=8000,
+            access_log=None,
+        )
+        return
+
     from engine import generate, load
 
     with tempfile.TemporaryDirectory() as directory:
@@ -94,16 +107,6 @@ def main():
             print("Кашка —", answer(*pair, [], "привет, как дела?"))
         elif args.prompt is not None:
             print(answer(*pair, [], args.prompt[:400]))
-        else:
-            from aiohttp import web
-            from api import create_app
-
-            web.run_app(
-                create_app(api_key, answer, pair),
-                host="0.0.0.0",
-                port=8000,
-                access_log=None,
-            )
 
 
 if __name__ == "__main__":

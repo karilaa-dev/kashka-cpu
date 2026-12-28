@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Kashka CPU
-  version: 2.0.0
-  description: Stateless text completions with the original Kashka dialogue filters.
+  version: 2.1.0
+  description: Stateless text completions with the original Kashka dialogue filters. The model loads on demand and unloads after three idle minutes.
 servers:
   - url: http://127.0.0.1:8000
 security:
@@ -14,7 +14,7 @@ paths:
       security: []
       responses:
         '200':
-          description: The model is ready.
+          description: The API is ready. This check keeps the model idle until a chat request arrives.
           content:
             application/json:
               schema:
