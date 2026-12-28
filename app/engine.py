@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 
 import numpy as np
 import onnxruntime as ort
@@ -56,7 +57,20 @@ class Decoder:
             ids = [token]
 
 
-def distribution(scores, context, banned):
+@dataclass
+class Completion:
+    """Sampling and accounting for one request, sharing the read-only decoder."""
+
+    decoder: Decoder
+    limit: int = 40
+    temperature: float = 0.85
+    top_p: float = 0.92
+    system: str = ""
+    prompt_tokens: int = 0
+    hit_limit: bool = False
+
+
+def distribution(scores, context, banned, temperature=0.85, top_p=0.92):
     """Return candidate IDs and probabilities in upstream processor order."""
     # Repetition penalty includes the prompt and all generated tokens.
     previous = scores[context]
@@ -64,14 +78,18 @@ def distribution(scores, context, banned):
     for seq in banned:
         if len(seq) == 1 or context[-(len(seq) - 1) :] == seq[:-1]:
             scores[seq[-1]] = -np.inf
-    scores /= 0.85
+    if temperature < 1e-6:
+        return np.array([scores.argmax()]), np.array([1.0])
+    scores /= temperature
     # Transformers' default top-k is 50, including ties at the boundary.
     threshold = np.partition(scores, -50)[-50]
     candidates = np.flatnonzero(scores >= threshold)
     ids = candidates[np.argsort(scores[candidates])]
     probs = np.exp(scores[ids] - scores[ids[-1]])
     probs /= probs.sum()
-    start = min(np.searchsorted(np.cumsum(probs), 1 - 0.92, side="right"), len(ids) - 1)
+    start = min(
+        np.searchsorted(np.cumsum(probs), 1 - top_p, side="right"), len(ids) - 1
+    )
     probs = probs[start:].astype(np.float64)
     return ids[start:], probs / probs.sum()
 
@@ -80,7 +98,12 @@ def generate(tok, model, history, message, limit=40, benchmark=False, blocked=()
     def encode(text):
         return tok.encode(text, add_special_tokens=False).ids
 
-    context = encode(prompt(history, message))[-192:]
+    job = model if isinstance(model, Completion) else Completion(model, limit)
+    model = job.decoder
+    limit = job.limit
+    prefix = job.system + "\n" if job.system else ""
+    context = encode(prefix + prompt(history, message))[-192:]
+    job.prompt_tokens = len(context)
     stop = {model.eos, encode("\n")[0]}
     banned = [encode(" " + word) for word in blocked if word]
     steps = model.steps(context)
@@ -91,7 +114,9 @@ def generate(tok, model, history, message, limit=40, benchmark=False, blocked=()
             scores[model.eos] = -np.inf
             token = int(scores.argmax())
         else:
-            candidates, probs = distribution(scores, context, banned)
+            candidates, probs = distribution(
+                scores, context, banned, job.temperature, job.top_p
+            )
             token = int(RNG.choice(candidates, p=probs))
             if token in stop:
                 break
@@ -99,6 +124,7 @@ def generate(tok, model, history, message, limit=40, benchmark=False, blocked=()
         context.append(token)
         if i + 1 < limit:
             scores = steps.send(token)
+    job.hit_limit = len(output) == limit
     return output
 
 

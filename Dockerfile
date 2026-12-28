@@ -21,6 +21,7 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r
     && mkdir -p /data && chown 10001:10001 /data
 COPY app/ /app/
 USER 10001:10001
+EXPOSE 8000
 ENTRYPOINT ["python", "/app/main.py"]
 
 # For personal use when a self-contained, offline image is needed.

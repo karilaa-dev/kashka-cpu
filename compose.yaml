@@ -4,7 +4,10 @@ services:
     build:
       context: .
       target: runtime
+    ports:
+      - "${KASHKA_API_BIND:-127.0.0.1}:${KASHKA_API_PORT:-8000}:8000"
     environment:
+      KASHKA_API_KEY: ${KASHKA_API_KEY:-}
       DISCORD_TOKEN: ${DISCORD_TOKEN:-}
       KASHKA_CHANNELS: ${KASHKA_CHANNELS:-}
       KASHKA_THREADS: ${KASHKA_THREADS:-4}

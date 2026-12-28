@@ -4,6 +4,8 @@
 
 Run [cryzzone/Kashka](https://github.com/cryzzone/Kashka) on a Linux CPU with Docker. ONNX Runtime reads the original **FP32** weights directly. There is no quantization, GPU dependency or paid inference API. The original Discord handlers, dialogue filters, history and Russian morphology run alongside the new engine.
 
+Choose the [OpenAI-compatible API](#openai-compatible-chat-completions), [Discord](#connect-discord) or both.
+
 ## Try it without Discord
 
 With Docker and the Compose plugin installed, run these commands from a terminal.
@@ -32,6 +34,74 @@ docker run --rm -v kashka-data:/data ghcr.io/karilaa-dev/kashka-cpu:latest --tes
 
 To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kashka-cpu:latest` to your local `.env` and use `docker compose up -d --no-build --pull never`. Plain Docker and Compose each create their own volume by default.
 
+## OpenAI-compatible Chat Completions
+
+Set `KASHKA_API_KEY` to a private random value in `.env` and run `docker compose up -d --build`. Leave the Discord settings empty for API-only operation. Configuring both enables both clients with one model and a shared inference lock.
+
+With the published image, a standalone API needs only Docker. Export `KASHKA_API_KEY` in your shell first.
+
+```sh
+docker run -d --name kashka -p 127.0.0.1:8000:8000 \
+  -e KASHKA_API_KEY -e KASHKA_THREADS=2 -v kashka-data:/data \
+  ghcr.io/karilaa-dev/kashka-cpu:v1.2.0
+```
+
+| Client setting | Value |
+| --- | --- |
+| OpenAI base URL | `http://127.0.0.1:8000/v1` on the host or `http://kashka:8000/v1` on the Compose network |
+| Model | `kashka` |
+| Authentication | `Authorization: Bearer <KASHKA_API_KEY>` |
+| Chat | `POST /v1/chat/completions` |
+| Model discovery | `GET /v1/models` and `GET /v1/models/kashka` |
+| Readiness | `GET /health` returns `{"status":"ok"}` after loading. No authentication required. |
+
+Compose publishes the API on loopback by default. `KASHKA_API_BIND` and `KASHKA_API_PORT` control the host binding. For remote clients use a private network or an HTTPS reverse proxy. Keep the API key out of browser code.
+
+### Python client
+
+Use the OpenAI Python SDK in your application. The key is for your local service.
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key=os.environ["KASHKA_API_KEY"])
+reply = client.chat.completions.create(
+    model="kashka",
+    messages=[{"role": "user", "content": "как тебя зовут?"}],
+    temperature=0,
+    max_tokens=40,
+)
+print(reply.choices[0].message.content)
+```
+
+### HTTP example
+
+```sh
+curl -sS http://127.0.0.1:8000/v1/chat/completions \
+  -H "Authorization: Bearer $KASHKA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"kashka","messages":[{"role":"user","content":"как тебя зовут?"}],"temperature":0}'
+```
+
+```json
+{
+  "id": "chatcmpl-example",
+  "object": "chat.completion",
+  "created": 1798484396,
+  "model": "kashka",
+  "choices": [
+    {"index": 0, "message": {"role": "assistant", "content": "кашка"}, "finish_reason": "stop"}
+  ],
+  "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
+}
+```
+
+- Requests are stateless. Include prior `user` and `assistant` turns in `messages` and end with a `user` message. Text strings and text parts are supported. Leading `system` and `developer` text is prepended as context. Kashka is a small dialogue model with a 192-token input window and may ignore instructions.
+- Use `max_tokens` or `max_completion_tokens`. Replies are limited to 40 tokens. Defaults are `temperature=0.85`, `top_p=0.92` and `stream=false`. Temperature zero selects the highest-scoring allowed token. Up to four stop strings are accepted. Usage counts the final prompt and delivered reply, excluding discarded attempts.
+- With `stream=true`, read SSE `data:` records as `chat.completion.chunk` objects. There is a role delta, one validated `choices[0].delta.content` delta and a finish chunk (`stop` or `length`). Kashka filters whole replies before delivery. With `stream_options.include_usage=true`, a final usage event has an empty `choices` array. The stream ends with `data: [DONE]`.
+- This is a text-only Chat Completions subset. One answer per request. No tools, images, embeddings, structured output or Responses API. Requests are limited to 64 KiB. Errors use `error.message` and `error.code` with HTTP 400, 401, 404, 413 or 429 for invalid input, failed authentication, unknown models, oversized bodies or a full queue.
+
 ## AMD EPYC and other multi-core hosts
 
 Use `KASHKA_THREADS` in `.env` to choose how many threads ONNX Runtime uses for inference. Compose sets no CPU quota. By default the engine uses up to four threads, respecting any CPU limits the host already applies. To leave more room for other work, try two threads.
@@ -59,13 +129,13 @@ Use the suggested `KASHKA_THREADS` in `.env` if it improves latency. Leave `KASH
 3. Run `docker compose up -d --build` for the local build. Check `docker compose logs -f kashka` for the Discord connection.
 4. Mention the bot, reply to it or begin a message with `Кашка` or `Kashka`. Send `Кашка /reset` to clear your context in that channel.
 
-Run one instance per token. No inbound port is required. The bot processes replies sequentially, stores short histories in memory and can produce profanity or incorrect answers. To stop it while keeping the model, use `docker compose down`.
+Run one instance per token. Discord alone requires no inbound port. The bot processes replies sequentially, stores short histories in memory and can produce profanity or incorrect answers. To stop it while keeping the model, use `docker compose down`.
 
 ## Inference and quality
 
 The graph maps the 24 GPT-2 blocks to CPU attention with a key/value cache and projects only the final position to vocabulary logits. The tokenizer, 192-token input window, 40-token reply limit, repetition penalty (1.12), temperature (0.85), top-k (50), top-p (0.92), stop tokens and blocked sequences follow upstream. The repetition penalty includes the prompt.
 
-In the initial ONNX Runtime 1.23.2 benchmark on an Intel i5-1240P with two threads, the Docker process peaked at 1,665 MiB RSS. Median time to generate 40 greedy tokens was 1.66 s after an 11-token prompt and 2.36 s after a 167-token prompt. The upstream PyTorch runs on the same machine took 1.97 s and 2.68 s. These are single-machine measurements with one warm-up and five timed runs. Actual chat replies vary in length and may trigger retries.
+With ONNX Runtime 1.32.0 on an Intel i5-1240P with two threads, the Docker process peaked at 1,666 MiB RSS. Median time to generate 40 greedy tokens was 1.63 s after an 11-token prompt and 2.07 s after a 167-token prompt. The upstream PyTorch runs on the same machine took 1.97 s and 2.68 s. These are single-machine measurements with one warm-up and five timed runs. Actual chat replies vary in length and may trigger retries.
 
 ```sh
 KASHKA_THREADS=2 docker compose run --rm kashka --benchmark

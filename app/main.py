@@ -1,6 +1,7 @@
 """CLI for preparing, testing and running the CPU Discord client."""
 
 import argparse
+import asyncio
 import os
 import re
 import resource
@@ -68,7 +69,8 @@ def main():
         or args.benchmark
         or args.prompt is not None
     ):
-        token, channels = settings()
+        api_key = os.environ.get("KASHKA_API_KEY", "").strip()
+        discord = settings() if os.environ.get("DISCORD_TOKEN") or not api_key else None
     threads = os.environ.get("KASHKA_THREADS", "4")
     if not threads.isdigit() or not 1 <= int(threads) <= 256:
         parser.error("KASHKA_THREADS must be an integer from 1 to 256")
@@ -107,7 +109,12 @@ def main():
             print("Кашка —", bot.answer(*pair, [], "привет, как дела?"))
         elif args.prompt is not None:
             print(bot.answer(*pair, [], args.prompt[:400]))
+        elif api_key:
+            from api import serve
+
+            asyncio.run(serve(api_key, bot, pair, discord))
         else:
+            token, channels = discord
             print("Connecting to Discord…")
             bot.Kashka(channels, pair).run(token)
 
