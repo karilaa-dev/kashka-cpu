@@ -15,7 +15,8 @@ services:
       - /tmp:size=64m,mode=1777
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    cpus: 2.0
+    cpus: ${KASHKA_THREADS:-2}
+    cpuset: "${KASHKA_CPUSET:-}"
     mem_limit: 3g
     restart: unless-stopped
 volumes:

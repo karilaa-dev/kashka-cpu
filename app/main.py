@@ -56,8 +56,17 @@ def main():
     group.add_argument(
         "--benchmark", action="store_true", help="time fixed-length generation"
     )
+    group.add_argument(
+        "--tune", action="store_true", help="benchmark thread counts and CPU placement"
+    )
     args = parser.parse_args()
-    if not (args.prepare or args.test or args.benchmark or args.prompt is not None):
+    if not (
+        args.tune
+        or args.prepare
+        or args.test
+        or args.benchmark
+        or args.prompt is not None
+    ):
         token, channels = settings()
     threads = os.environ.get("KASHKA_THREADS", "2")
     if not threads.isdigit() or not 1 <= int(threads) <= 256:
@@ -65,6 +74,12 @@ def main():
     cache = upstream.prepare(Path(os.environ.get("KASHKA_DATA", "/data")))
     print(f"Verified cryzzone/Kashka at {upstream.REVISION[:12]}")
     if args.prepare:
+        return
+
+    if args.tune:
+        from tune import tune
+
+        tune(cache / "model", int(threads))
         return
 
     from engine import generate, load

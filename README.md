@@ -32,6 +32,20 @@ docker run --rm -v kashka-data:/data ghcr.io/karilaa-dev/kashka-cpu:latest --tes
 
 To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kashka-cpu:latest` to your local `.env` and use `docker compose up -d --no-build --pull never`. Plain Docker and Compose each create their own volume by default.
 
+## AMD EPYC and other multi-core hosts
+
+For an [EPYC 9645](https://www.amd.com/en/products/processors/server/epyc/9005-series/amd-epyc-9645.html), start with four threads if your allocation allows it. A VPS may expose only a few of the host's cores. The [ONNX Runtime CPU kernels](https://github.com/microsoft/onnxruntime/blob/v1.23.2/onnxruntime/core/mlas/lib/platform.cpp) select AVX-512 for supported operations when the CPU and operating system expose it. The model stays in FP32.
+
+To measure the actual server, set an upper limit no higher than your allocated vCPUs. For example, on an allocation of eight or more CPUs, run this with the current local build or loaded release image.
+
+```sh
+KASHKA_THREADS=8 KASHKA_CPUSET= docker compose run --rm kashka --tune
+```
+
+The command needs no Discord credentials. It tests increasing thread counts up to the smallest of your limit, the available CPU allocation and 16. For each count it times short and long prompts, with 8 generated tokens each. On Linux systems that expose topology, it also tests one hardware thread per physical core on a [single NUMA node](https://onnxruntime.ai/docs/performance/tune-performance/threading.html). Each trial runs in a fresh process. Only one model is resident at a time.
+
+Copy the suggested `KASHKA_THREADS` and `KASHKA_CPUSET` into `.env` before launching the bot. Compose sets the CPU quota to the thread count. An empty CPU list leaves placement to the scheduler. The suggestion prefers fewer threads and normal scheduling when within 5% of the fastest combined median. Rerun after a VM resize or migration because CPU IDs can change. No host configuration is modified.
+
 ## Connect Discord
 
 1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications). Enable **Message Content Intent**. Invite it with View Channels, Send Messages and Read Message History.
@@ -73,7 +87,7 @@ docker run --rm -v kashka-original:/original/model kashka-cpu:original --test
 
 ## Builds and provenance
 
-GitHub Actions builds the default image and runs offline tests on pushes to main and pull requests. A manual workflow run or version tag also runs the real model against PyTorch. A `vX.Y.Z` tag publishes the tested image to GHCR and attaches the Docker archive and SHA-256 checksum to a public GitHub Release.
+GitHub Actions builds the default image and runs offline tests on pushes to main and pull requests. A manual workflow run or version tag also runs the real model against PyTorch. A `vX.Y.Z` tag publishes the tested Docker archive and SHA-256 checksum to a public GitHub Release. The workflow then attempts to mirror the same image to GHCR. Registry access depends on package permissions.
 
 This independent packaging project pins [Kashka at a8dccb0](https://github.com/cryzzone/Kashka/tree/a8dccb0ffb5638802d15e43313d5318ce6b9e680). The [manifest](app/upstream.sha256) covers all fetched files. The public image and this repository omit the upstream source and weights. GitHub must serve them for first use. Upstream has no license file at the pinned revision. Check permissions before redistributing a bundled image.
 
