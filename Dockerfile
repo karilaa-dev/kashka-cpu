@@ -12,7 +12,7 @@ ENTRYPOINT ["python", "bot.py"]
 
 FROM python:3.11-slim-bookworm AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
-    OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false KASHKA_DATA=/data
+    ORT_DISABLE_TELEMETRY=1 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false KASHKA_DATA=/data
 WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt \

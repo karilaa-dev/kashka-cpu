@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 import onnxruntime as ort
-from graph import build
+from graph import ensure_graph
 from tokenizers import Tokenizer
 
 RNG = np.random.default_rng()
@@ -23,7 +23,7 @@ def prompt(history, message):
 
 
 class Decoder:
-    def __init__(self, model_dir, work, threads):
+    def __init__(self, model_dir, threads):
         config = json.loads((model_dir / "config.json").read_bytes())
         self.eos = config["eos_token_id"]
         self.layers = config["n_layer"]
@@ -32,13 +32,7 @@ class Decoder:
             (2, 1, heads, 0, config["n_embd"] // heads), dtype=np.float32
         )
 
-        # ONNX external data must be beside the graph. Keep the graph private
-        # and ephemeral so a cached file cannot change the computation.
-        (work / "model.safetensors").symlink_to(
-            (model_dir / "model.safetensors").resolve()
-        )
-        graph = work / "model.onnx"
-        build(model_dir, graph)
+        graph = ensure_graph(model_dir)
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
@@ -119,6 +113,6 @@ def reply(tok, model, history, message, limit=40, benchmark=False, blocked=()):
     return text.partition("\n")[0].strip()
 
 
-def load(model_dir, work, threads):
+def load(model_dir, threads):
     tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
-    return tokenizer, Decoder(model_dir, work, threads)
+    return tokenizer, Decoder(model_dir, threads)

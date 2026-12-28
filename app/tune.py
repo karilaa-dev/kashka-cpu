@@ -5,7 +5,6 @@ import os
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -26,6 +25,11 @@ def quota(root=Path("/sys/fs/cgroup")):
     except (OSError, ValueError, ZeroDivisionError):
         pass
     return None
+
+
+def thread_limit(requested):
+    visible = len(os.sched_getaffinity(0))
+    return min(visible, quota() or visible, requested)
 
 
 def local_cores(allowed, root=Path("/sys/devices/system/cpu")):
@@ -60,22 +64,21 @@ def trial(folder, threads, cpu_list):
             return None
     import engine
 
-    with tempfile.TemporaryDirectory() as work:
-        pair = engine.load(folder, Path(work), threads)
-        medians = []
-        for question in ("привет, как дела?", "Привет! " * 80):
-            times = []
-            for _ in range(4):
-                start = time.perf_counter()
-                engine.generate(*pair, [], question, limit=8, benchmark=True)
-                times.append(time.perf_counter() - start)
-            medians.append(statistics.median(times[1:]))
-        return medians
+    pair = engine.load(folder, threads)
+    medians = []
+    for question in ("привет, как дела?", "Привет! " * 80):
+        times = []
+        for _ in range(4):
+            start = time.perf_counter()
+            engine.generate(*pair, [], question, limit=8, benchmark=True)
+            times.append(time.perf_counter() - start)
+        medians.append(statistics.median(times[1:]))
+    return medians
 
 
 def tune(folder, max_threads):
     allowed = os.sched_getaffinity(0)
-    limit = min(len(allowed), quota() or len(allowed), max_threads, 16)
+    limit = min(max_threads, 16)
     cores = local_cores(allowed)
     print(f"Testing up to {limit} threads. Each trial generates 8 tokens.")
     print("Threads  CPU list                 Short prompt   Long prompt")

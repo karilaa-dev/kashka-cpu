@@ -6,7 +6,6 @@ image. The temporary reference JSON is only needed between the two runs.
 
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -74,10 +73,10 @@ def reference():
     return records
 
 
-def compare(folder, work, records):
+def compare(folder, records):
     import engine
 
-    tok, model = engine.load(folder, work, 2)
+    tok, model = engine.load(folder, 2)
     distances, matches = [], []
     for (history, text, blocked), (ids, samples) in zip(CASES, records, strict=True):
 
@@ -115,12 +114,9 @@ if __name__ == "__main__":
     if mode == "reference":
         Path(path).write_text(json.dumps(reference()))
     elif mode == "compare":
-        with tempfile.TemporaryDirectory() as work:
-            records = (
-                json.load(sys.stdin)
-                if path == "-"
-                else json.loads(Path(path).read_text())
-            )
-            compare(Path(sys.argv[3]), Path(work), records)
+        records = (
+            json.load(sys.stdin) if path == "-" else json.loads(Path(path).read_text())
+        )
+        compare(Path(sys.argv[3]), records)
     else:
         raise SystemExit("Expected reference or compare")

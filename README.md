@@ -16,7 +16,7 @@ docker compose run --rm kashka --test
 docker compose run --rm kashka --prompt 'Кашка, ты где?'
 ```
 
-The first run downloads about 1.43 GB from GitHub into a named volume. Subsequent starts verify the cached files and can run offline. Allow 4 GB of free disk space for the runtime, model and build cache. The Compose defaults are 2 CPUs, 2 inference threads and a 3 GiB memory limit. A 4 GB Linux host is a reasonable starting point for one bot.
+The first run downloads about 1.43 GB from GitHub into a named volume. Subsequent starts verify the cached files and can run offline. Allow 4 GB of free disk space for the runtime, model and build cache. The Compose defaults are 4 CPUs, 4 inference threads and a 3 GiB memory limit. A 4 GB Linux host is a reasonable starting point for one bot.
 
 ## Use the GitHub Actions build
 
@@ -34,15 +34,15 @@ To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kash
 
 ## AMD EPYC and other multi-core hosts
 
-For an [EPYC 9645](https://www.amd.com/en/products/processors/server/epyc/9005-series/amd-epyc-9645.html), start with four threads if your allocation allows it. A VPS may expose only a few of the host's cores. The [ONNX Runtime CPU kernels](https://github.com/microsoft/onnxruntime/blob/v1.23.2/onnxruntime/core/mlas/lib/platform.cpp) select AVX-512 for supported operations when the CPU and operating system expose it. The model stays in FP32.
+For an [EPYC 9645](https://www.amd.com/en/products/processors/server/epyc/9005-series/amd-epyc-9645.html), start with four threads if your allocation allows it. A VPS may expose only a few of the host's cores. The [ONNX Runtime CPU kernels](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/mlas/lib/platform.cpp) select AVX-512 for supported operations when the CPU and operating system expose it. The model stays in FP32.
 
-To measure the actual server, set an upper limit no higher than your allocated vCPUs. For example, on an allocation of eight or more CPUs, run this with the current local build or loaded release image.
+For a four-vCPU allocation, run this once before starting the bot. On a smaller VPS, first set `KASHKA_THREADS` in `.env` to the number of allocated vCPUs.
 
 ```sh
-KASHKA_THREADS=8 KASHKA_CPUSET= docker compose run --rm kashka --tune
+docker compose run --rm kashka --tune
 ```
 
-The command needs no Discord credentials. It tests increasing thread counts up to the smallest of your limit, the available CPU allocation and 16. For each count it times short and long prompts, with 8 generated tokens each. On Linux systems that expose topology, it also tests one hardware thread per physical core on a [single NUMA node](https://onnxruntime.ai/docs/performance/tune-performance/threading.html). Each trial runs in a fresh process. Only one model is resident at a time.
+The command needs no Discord credentials. The default sweep tests 1, 2 and 4 threads. Both the benchmark and the bot respect the visible CPU affinity and container quota. For each count it times short and long prompts, with 8 generated tokens each. On Linux systems that expose topology, it also tests one hardware thread per physical core on a [single NUMA node](https://onnxruntime.ai/docs/performance/tune-performance/threading.html). Each trial runs in a fresh process. Only one model is resident at a time.
 
 Copy the suggested `KASHKA_THREADS` and `KASHKA_CPUSET` into `.env` before launching the bot. Compose sets the CPU quota to the thread count. An empty CPU list leaves placement to the scheduler. The suggestion prefers fewer threads and normal scheduling when within 5% of the fastest combined median. Rerun after a VM resize or migration because CPU IDs can change. No host configuration is modified.
 
@@ -59,15 +59,15 @@ Run one instance per token. No inbound port is required. The bot processes repli
 
 The graph maps the 24 GPT-2 blocks to CPU attention with a key/value cache and projects only the final position to vocabulary logits. The tokenizer, 192-token input window, 40-token reply limit, repetition penalty (1.12), temperature (0.85), top-k (50), top-p (0.92), stop tokens and blocked sequences follow upstream. The repetition penalty includes the prompt.
 
-On an Intel i5-1240P with two threads, the Docker process peaked at 1,665 MiB RSS. Median time to generate 40 greedy tokens was 1.66 s after an 11-token prompt and 2.36 s after a 167-token prompt. The upstream PyTorch runs on the same machine took 1.97 s and 2.68 s. These are single-machine measurements with one warm-up and five timed runs. Actual chat replies vary in length and may trigger retries.
+In the initial ONNX Runtime 1.23.2 benchmark on an Intel i5-1240P with two threads, the Docker process peaked at 1,665 MiB RSS. Median time to generate 40 greedy tokens was 1.66 s after an 11-token prompt and 2.36 s after a 167-token prompt. The upstream PyTorch runs on the same machine took 1.97 s and 2.68 s. These are single-machine measurements with one warm-up and five timed runs. Actual chat replies vary in length and may trigger retries.
 
 ```sh
-docker compose run --rm kashka --benchmark
+KASHKA_THREADS=2 docker compose run --rm kashka --benchmark
 docker build -t kashka-cpu:local .
 tests/quality.sh
 ```
 
-The quality test compares next-token probabilities after sampling filters against the original PyTorch engine. It feeds both engines the same prefixes, including multilingual text, long inputs, prior turns and blocked replies. The initial local run matched the highest-probability token at all 101 positions across 14 prompts. Maximum total variation distance was 0.000024. This checks numerical agreement on a sample. Random replies can differ.
+The quality test compares next-token probabilities after sampling filters against the original PyTorch engine. It feeds both engines the same prefixes, including multilingual text, long inputs, prior turns and blocked replies. The local run with ONNX Runtime 1.32.0 matched the highest-probability token at all 101 positions across 14 prompts. Maximum total variation distance was 0.000014. This checks numerical agreement on a sample. Random replies can differ.
 
 ## Other build targets
 

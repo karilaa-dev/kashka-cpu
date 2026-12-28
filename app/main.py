@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 import upstream
+from tune import thread_limit, tune
 
 
 def settings():
@@ -68,18 +69,20 @@ def main():
         or args.prompt is not None
     ):
         token, channels = settings()
-    threads = os.environ.get("KASHKA_THREADS", "2")
+    threads = os.environ.get("KASHKA_THREADS", "4")
     if not threads.isdigit() or not 1 <= int(threads) <= 256:
         parser.error("KASHKA_THREADS must be an integer from 1 to 256")
+    threads = thread_limit(int(threads))
     cache = upstream.prepare(Path(os.environ.get("KASHKA_DATA", "/data")))
     print(f"Verified cryzzone/Kashka at {upstream.REVISION[:12]}")
     if args.prepare:
+        from graph import ensure_graph
+
+        ensure_graph(cache / "model")
         return
 
     if args.tune:
-        from tune import tune
-
-        tune(cache / "model", int(threads))
+        tune(cache / "model", threads)
         return
 
     from engine import generate, load
@@ -87,7 +90,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         bot = upstream.load_client(cache, work)
-        pair = load(cache / "model", work, int(threads))
+        pair = load(cache / "model", threads)
         print(f"ONNX Runtime · CPU · FP32 · {threads} threads")
         if args.benchmark:
             benchmark(pair)

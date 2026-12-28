@@ -1,14 +1,14 @@
 """Build a small GPT-2 graph that points directly into Kashka's FP32 safetensors."""
 
 import json
+import tempfile
 from pathlib import Path
 
-import onnx
 from onnx import TensorProto as T
 from onnx import helper as h
 
 
-def build(folder: Path, output: Path):
+def build(folder: Path):
     config = json.loads((folder / "config.json").read_bytes())
     heads, width = config["n_head"], config["n_embd"]
     weights = folder / "model.safetensors"
@@ -108,4 +108,16 @@ def build(folder: Path, output: Path):
         ir_version=10,
         opset_imports=[h.make_opsetid("", 17), h.make_opsetid("com.microsoft", 1)],
     )
-    onnx.save(model, output)
+    return model.SerializeToString()
+
+
+def ensure_graph(folder: Path) -> Path:
+    # ONNX Runtime resolves external data relative to this graph. Only use the
+    # exact graph our pinned code generates, even when a volume is reused.
+    expected = build(folder)
+    path = folder / "kashka-fp32.onnx"
+    if not path.is_file() or path.is_symlink() or path.read_bytes() != expected:
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
+            out.write(expected)
+        Path(out.name).replace(path)
+    return path
