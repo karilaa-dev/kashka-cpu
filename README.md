@@ -16,7 +16,7 @@ docker compose run --rm kashka --test
 docker compose run --rm kashka --prompt 'Кашка, ты где?'
 ```
 
-The first run downloads about 1.43 GB from GitHub into a named volume. Subsequent starts verify the cached files and can run offline. Allow 4 GB of free disk space for the runtime, model and build cache. The Compose defaults are 4 CPUs, 4 inference threads and a 3 GiB memory limit. A 4 GB Linux host is a reasonable starting point for one bot.
+The first run downloads about 1.43 GB from GitHub into a named volume. Subsequent starts verify the cached files and can run offline. Allow 4 GB of free disk space for the runtime, model and build cache. Compose sets a 3 GiB memory limit and leaves CPU time unrestricted. A 4 GB Linux host is a reasonable starting point for one bot.
 
 ## Use the GitHub Actions build
 
@@ -34,17 +34,23 @@ To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kash
 
 ## AMD EPYC and other multi-core hosts
 
-For an [EPYC 9645](https://www.amd.com/en/products/processors/server/epyc/9005-series/amd-epyc-9645.html), start with four threads if your allocation allows it. A VPS may expose only a few of the host's cores. The [ONNX Runtime CPU kernels](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/mlas/lib/platform.cpp) select AVX-512 for supported operations when the CPU and operating system expose it. The model stays in FP32.
+Use `KASHKA_THREADS` in `.env` to choose how many threads ONNX Runtime uses for inference. Compose sets no CPU quota. By default the engine uses up to four threads, respecting any CPU limits the host already applies. To leave more room for other work, try two threads.
 
-For a four-vCPU allocation, run this once before starting the bot. On a smaller VPS, first set `KASHKA_THREADS` in `.env` to the number of allocated vCPUs.
+```dotenv
+KASHKA_THREADS=2
+```
+
+On an [EPYC 9645](https://www.amd.com/en/products/processors/server/epyc/9005-series/amd-epyc-9645.html), benchmark within the resources assigned to your server. A VPS may expose only a few of the host's cores. The [ONNX Runtime CPU kernels](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/mlas/lib/platform.cpp) select AVX-512 for supported operations when the CPU and operating system expose it. The model stays in FP32.
+
+For a four-vCPU allocation, this command tests up to four inference threads without changing the Docker CPU quota.
 
 ```sh
-docker compose run --rm kashka --tune
+KASHKA_THREADS=4 docker compose run --rm kashka --tune
 ```
 
 The command needs no Discord credentials. The default sweep tests 1, 2 and 4 threads. Both the benchmark and the bot respect the visible CPU affinity and container quota. For each count it times short and long prompts, with 8 generated tokens each. On Linux systems that expose topology, it also tests one hardware thread per physical core on a [single NUMA node](https://onnxruntime.ai/docs/performance/tune-performance/threading.html). Each trial runs in a fresh process. Only one model is resident at a time.
 
-Copy the suggested `KASHKA_THREADS` and `KASHKA_CPUSET` into `.env` before launching the bot. Compose sets the CPU quota to the thread count. An empty CPU list leaves placement to the scheduler. The suggestion prefers fewer threads and normal scheduling when within 5% of the fastest combined median. Rerun after a VM resize or migration because CPU IDs can change. No host configuration is modified.
+Use the suggested `KASHKA_THREADS` in `.env` if it improves latency. Leave `KASHKA_CPUSET` empty for normal scheduling. Setting it explicitly pins the process to the listed CPU IDs. The suggestion prefers fewer threads and normal scheduling when within 5% of the fastest combined median. Rerun after a VM resize or migration because CPU IDs can change. No host configuration is modified.
 
 ## Connect Discord
 
