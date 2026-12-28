@@ -1,0 +1,201 @@
+openapi: 3.0.3
+info:
+  title: Kashka CPU
+  version: 1.2.0
+  description: Stateless text completions with the original Kashka dialogue filters.
+servers:
+  - url: http://127.0.0.1:8000
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: The model is ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [ok]}
+  /v1/models:
+    get:
+      operationId: listModels
+      responses:
+        '200':
+          description: Available local models.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object: {type: string, enum: [list]}
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/Model'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/models/{model}:
+    get:
+      operationId: getModel
+      parameters:
+        - in: path
+          name: model
+          required: true
+          schema: {type: string, enum: [kashka]}
+      responses:
+        '200':
+          description: Model metadata.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Model'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/chat/completions:
+    post:
+      operationId: createChatCompletion
+      description: Include prior turns in every request. Maximum JSON body size is 64 KiB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatRequest'}
+            example:
+              model: kashka
+              messages: [{role: user, content: 'как тебя зовут?'}]
+              temperature: 0
+              max_tokens: 40
+      responses:
+        '200':
+          description: JSON by default. Streaming emits a role delta, one filtered content delta, a finish chunk, optional usage and the [DONE] marker.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChatCompletion'}
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1798484396,"model":"kashka","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+                data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1798484396,"model":"kashka","choices":[{"index":0,"delta":{"content":"кашка"},"finish_reason":null}]}
+
+                data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1798484396,"model":"kashka","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+                data: [DONE]
+
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  responses:
+    Error:
+      description: OpenAI-compatible error.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [message, type, code, param]
+                properties:
+                  message: {type: string}
+                  type: {type: string}
+                  code: {type: string}
+                  param: {type: string, nullable: true}
+  schemas:
+    Model:
+      type: object
+      required: [id, object, created, owned_by]
+      properties:
+        id: {type: string, enum: [kashka]}
+        object: {type: string, enum: [model]}
+        created: {type: integer, format: int64}
+        owned_by: {type: string}
+    ChatRequest:
+      type: object
+      required: [model, messages]
+      not:
+        required: [max_tokens, max_completion_tokens]
+      properties:
+        model: {type: string, enum: [kashka]}
+        messages:
+          type: array
+          minItems: 1
+          description: Optional leading system or developer messages, then conversation turns ending with the user.
+          items: {$ref: '#/components/schemas/Message'}
+        temperature: {type: number, minimum: 0, maximum: 2, default: 0.85}
+        top_p: {type: number, minimum: 0, exclusiveMinimum: true, maximum: 1, default: 0.92}
+        max_tokens: {$ref: '#/components/schemas/TokenLimit'}
+        max_completion_tokens: {$ref: '#/components/schemas/TokenLimit'}
+        n: {type: integer, enum: [1]}
+        stop:
+          oneOf:
+            - {type: string, minLength: 1}
+            - type: array
+              maxItems: 4
+              items: {type: string, minLength: 1}
+        stream: {type: boolean, default: false}
+        stream_options:
+          type: object
+          properties:
+            include_usage: {type: boolean, default: false}
+    TokenLimit:
+      type: integer
+      minimum: 1
+      description: Use either limit field. The default and effective maximum are 40 tokens.
+    Message:
+      type: object
+      required: [role, content]
+      properties:
+        role: {type: string, enum: [system, developer, user, assistant]}
+        content:
+          oneOf:
+            - {type: string, minLength: 1}
+            - type: array
+              minItems: 1
+              items:
+                type: object
+                required: [type, text]
+                properties:
+                  type: {type: string, enum: [text]}
+                  text: {type: string}
+    ChatCompletion:
+      type: object
+      required: [id, object, created, model, choices, usage]
+      properties:
+        id: {type: string}
+        object: {type: string, enum: [chat.completion]}
+        created: {type: integer, format: int64}
+        model: {type: string, enum: [kashka]}
+        choices:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [index, finish_reason, message]
+            properties:
+              index: {type: integer, enum: [0]}
+              finish_reason: {type: string, enum: [stop, length]}
+              message:
+                type: object
+                required: [role, content]
+                properties:
+                  role: {type: string, enum: [assistant]}
+                  content: {type: string}
+        usage:
+          type: object
+          required: [prompt_tokens, completion_tokens, total_tokens]
+          properties:
+            prompt_tokens: {type: integer}
+            completion_tokens: {type: integer}
+            total_tokens: {type: integer}

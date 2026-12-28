@@ -36,6 +36,8 @@ To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kash
 
 ## OpenAI-compatible Chat Completions
 
+[OpenAPI 3.0 schema](openapi.yaml) · [Raw YAML for client generators](https://raw.githubusercontent.com/karilaa-dev/kashka-cpu/main/openapi.yaml)
+
 Set `KASHKA_API_KEY` to a private random value in `.env` and run `docker compose up -d --build`. Leave the Discord settings empty for API-only operation. Configuring both enables both clients with one model and a shared inference lock.
 
 With the published image, a standalone API needs only Docker. Export `KASHKA_API_KEY` in your shell first.
