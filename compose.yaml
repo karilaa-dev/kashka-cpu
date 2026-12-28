@@ -1,0 +1,22 @@
+services:
+  kashka:
+    image: ${KASHKA_IMAGE:-kashka-cpu:local}
+    build:
+      context: .
+      target: runtime
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
+      KASHKA_CHANNELS: ${KASHKA_CHANNELS:-}
+      KASHKA_THREADS: ${KASHKA_THREADS:-2}
+    volumes:
+      - kashka-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2.0
+    mem_limit: 3g
+    restart: unless-stopped
+volumes:
+  kashka-data:

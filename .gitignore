@@ -1,0 +1,11 @@
+.work/
+.venv/
+.env
+__pycache__/
+*.py[cod]
+.cache/
+*.safetensors
+config.txt
+.ruff_cache/
+*.tar.gz
+SHA256SUMS

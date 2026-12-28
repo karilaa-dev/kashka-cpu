@@ -1,0 +1,6 @@
+discord.py==2.7.1
+numpy==2.2.6
+onnx==1.19.1
+onnxruntime==1.23.2
+pymorphy3==2.0.6
+tokenizers==0.21.4

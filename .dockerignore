@@ -1,0 +1,6 @@
+*
+!app/
+!app/*.py
+!app/upstream.sha256
+app/__pycache__/
+!requirements.txt
