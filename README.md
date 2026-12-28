@@ -2,51 +2,35 @@
 
 [![Docker](https://github.com/karilaa-dev/kashka-cpu/actions/workflows/docker.yml/badge.svg)](https://github.com/karilaa-dev/kashka-cpu/actions/workflows/docker.yml)
 
-Run [cryzzone/Kashka](https://github.com/cryzzone/Kashka) on a Linux CPU with Docker. ONNX Runtime reads the original **FP32** weights directly. There is no quantization, GPU dependency or paid inference API. The original Discord handlers, dialogue filters, history and Russian morphology run alongside the new engine.
+An OpenAI-compatible Chat Completions server for [cryzzone/Kashka](https://github.com/cryzzone/Kashka). Run it on a Linux CPU with Docker. ONNX Runtime reads the original FP32 weights directly and uses Kashka's dialogue filters and Russian morphology. No GPU, quantization or paid inference service is required.
 
-Choose the [OpenAI-compatible API](#openai-compatible-chat-completions), [Discord](#connect-discord) or both.
+[OpenAPI 3.0 schema](openapi.yaml) · [Raw YAML for client generators](https://raw.githubusercontent.com/karilaa-dev/kashka-cpu/main/openapi.yaml) · [GitHub Releases](https://github.com/karilaa-dev/kashka-cpu/releases/latest)
 
-## Try it without Discord
+## Start the API
 
-With Docker and the Compose plugin installed, run these commands from a terminal.
-
-```sh
-git clone https://github.com/karilaa-dev/kashka-cpu.git
-cd kashka-cpu
-docker compose build
-docker compose run --rm kashka --test
-docker compose run --rm kashka --prompt 'Кашка, ты где?'
-```
-
-The first run downloads about 1.43 GB from GitHub into a named volume. Subsequent starts verify the cached files and can run offline. Allow 4 GB of free disk space for the runtime, model and build cache. Compose sets a 3 GiB memory limit and leaves CPU time unrestricted. A 4 GB Linux host is a reasonable starting point for one bot.
-
-## Use the GitHub Actions build
-
-The [latest release](https://github.com/karilaa-dev/kashka-cpu/releases/latest) includes a Linux amd64 Docker archive and checksum. These commands work without a registry account.
-
-```sh
-base=https://github.com/karilaa-dev/kashka-cpu/releases/latest/download
-curl -fLO "$base/kashka-cpu-linux-amd64.tar.gz"
-curl -fLO "$base/SHA256SUMS"
-sha256sum -c SHA256SUMS && docker load -i kashka-cpu-linux-amd64.tar.gz
-docker run --rm -v kashka-data:/data ghcr.io/karilaa-dev/kashka-cpu:latest --test
-```
-
-To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kashka-cpu:latest` to your local `.env` and use `docker compose up -d --no-build --pull never`. Plain Docker and Compose each create their own volume by default.
-
-## OpenAI-compatible Chat Completions
-
-[OpenAPI 3.0 schema](openapi.yaml) · [Raw YAML for client generators](https://raw.githubusercontent.com/karilaa-dev/kashka-cpu/main/openapi.yaml)
-
-Set `KASHKA_API_KEY` to a private random value in `.env` and run `docker compose up -d --build`. Leave the Discord settings empty for API-only operation. Configuring both enables both clients with one model and a shared inference lock.
-
-With the published image, a standalone API needs only Docker. Export `KASHKA_API_KEY` in your shell first.
+Set `KASHKA_API_KEY` to a private random value in your environment. Use the same value in the calling application. For a local trial you can generate a key in your current shell with `export KASHKA_API_KEY="$(openssl rand -hex 32)"`.
 
 ```sh
 docker run -d --name kashka -p 127.0.0.1:8000:8000 \
   -e KASHKA_API_KEY -e KASHKA_THREADS=2 -v kashka-data:/data \
-  ghcr.io/karilaa-dev/kashka-cpu:v1.2.0
+  ghcr.io/karilaa-dev/kashka-cpu:v2.0.0
+docker logs -f kashka
 ```
+
+The first run downloads about 1.43 GB of checksum-verified upstream files from GitHub to a named volume. Later starts can use the cache offline. Allow 4 GB of free disk space for the model, runtime and build cache. A 4 GB Linux host is a reasonable starting point for one server.
+
+### Docker Compose
+
+```sh
+git clone https://github.com/karilaa-dev/kashka-cpu.git
+cd kashka-cpu
+docker compose up -d --build
+docker compose logs -f kashka
+```
+
+Compose reads the exported key. You can also copy `.env.example` to `.env` and configure the key and thread count there. Keep this file private. Compose sets a 3 GiB memory limit and leaves CPU time unrestricted. Use `docker compose down` to stop the service while keeping the cache.
+
+## OpenAI-compatible Chat Completions
 
 | Client setting | Value |
 | --- | --- |
@@ -102,7 +86,7 @@ curl -sS http://127.0.0.1:8000/v1/chat/completions \
 - Requests are stateless. Include prior `user` and `assistant` turns in `messages` and end with a `user` message. Text strings and text parts are supported. Leading `system` and `developer` text is prepended as context. Kashka is a small dialogue model with a 192-token input window and may ignore instructions.
 - Use `max_tokens` or `max_completion_tokens`. Replies are limited to 40 tokens. Defaults are `temperature=0.85`, `top_p=0.92` and `stream=false`. Temperature zero selects the highest-scoring allowed token. Up to four stop strings are accepted. Usage counts the final prompt and delivered reply, excluding discarded attempts.
 - With `stream=true`, read SSE `data:` records as `chat.completion.chunk` objects. There is a role delta, one validated `choices[0].delta.content` delta and a finish chunk (`stop` or `length`). Kashka filters whole replies before delivery. With `stream_options.include_usage=true`, a final usage event has an empty `choices` array. The stream ends with `data: [DONE]`.
-- This is a text-only Chat Completions subset. One answer per request. No tools, images, embeddings, structured output or Responses API. Requests are limited to 64 KiB. Errors use `error.message` and `error.code` with HTTP 400, 401, 404, 413 or 429 for invalid input, failed authentication, unknown models, oversized bodies or a full queue.
+- This is a text-only Chat Completions subset. Replies can contain profanity or false information. One answer per request. No tools, images, embeddings, structured output or Responses API. Requests are limited to 64 KiB. Errors use `error.message` and `error.code` with HTTP 400, 401, 404, 413 or 429 for invalid input, failed authentication, unknown models, oversized bodies or a full queue.
 
 ## AMD EPYC and other multi-core hosts
 
@@ -120,18 +104,9 @@ For a four-vCPU allocation, this command tests up to four inference threads with
 KASHKA_THREADS=4 docker compose run --rm kashka --tune
 ```
 
-The command needs no Discord credentials. The default sweep tests 1, 2 and 4 threads. Both the benchmark and the bot respect the visible CPU affinity and container quota. For each count it times short and long prompts, with 8 generated tokens each. On Linux systems that expose topology, it also tests one hardware thread per physical core on a [single NUMA node](https://onnxruntime.ai/docs/performance/tune-performance/threading.html). Each trial runs in a fresh process. Only one model is resident at a time.
+The command needs no API key. The default sweep tests 1, 2 and 4 threads. Both the benchmark and the API server respect the visible CPU affinity and container quota. For each count it times short and long prompts, with 8 generated tokens each. On Linux systems that expose topology, it also tests one hardware thread per physical core on a [single NUMA node](https://onnxruntime.ai/docs/performance/tune-performance/threading.html). Each trial runs in a fresh process. Only one model is resident at a time.
 
 Use the suggested `KASHKA_THREADS` in `.env` if it improves latency. Leave `KASHKA_CPUSET` empty for normal scheduling. Setting it explicitly pins the process to the listed CPU IDs. The suggestion prefers fewer threads and normal scheduling when within 5% of the fastest combined median. Rerun after a VM resize or migration because CPU IDs can change. No host configuration is modified.
-
-## Connect Discord
-
-1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications). Enable **Message Content Intent**. Invite it with View Channels, Send Messages and Read Message History.
-2. Copy `.env.example` to `.env`. Set `DISCORD_TOKEN` to the bot token and `KASHKA_CHANNELS` to one or more comma-separated channel IDs. Keep the file private. The token is only used at runtime.
-3. Run `docker compose up -d --build` for the local build. Check `docker compose logs -f kashka` for the Discord connection.
-4. Mention the bot, reply to it or begin a message with `Кашка` or `Kashka`. Send `Кашка /reset` to clear your context in that channel.
-
-Run one instance per token. Discord alone requires no inbound port. The bot processes replies sequentially, stores short histories in memory and can produce profanity or incorrect answers. To stop it while keeping the model, use `docker compose down`.
 
 ## Inference and quality
 
@@ -147,7 +122,7 @@ tests/quality.sh
 
 The quality test compares next-token probabilities after sampling filters against the original PyTorch engine. It feeds both engines the same prefixes, including multilingual text, long inputs, prior turns and blocked replies. The local run with ONNX Runtime 1.32.0 matched the highest-probability token at all 101 positions across 14 prompts. Maximum total variation distance was 0.000014. This checks numerical agreement on a sample. Random replies can differ.
 
-## Other build targets
+## Offline inference
 
 **Self-contained ONNX image** for local use. Building needs internet access. The resulting image can run inference without network access or a volume.
 
@@ -156,12 +131,19 @@ docker build --target bundled -t kashka-cpu:bundled .
 docker run --rm --network none kashka-cpu:bundled --test
 ```
 
-**Unmodified PyTorch client** for upstream behavior, including its original sampler. It downloads the weights on first use. Supply `--env-file .env` and omit `--test` to connect to Discord.
+## Download the image without a registry
+
+The [latest release](https://github.com/karilaa-dev/kashka-cpu/releases/latest) includes a Linux amd64 Docker archive and checksum. These commands work without a registry account.
 
 ```sh
-docker build --target original -t kashka-cpu:original .
-docker run --rm -v kashka-original:/original/model kashka-cpu:original --test
+base=https://github.com/karilaa-dev/kashka-cpu/releases/latest/download
+curl -fLO "$base/kashka-cpu-linux-amd64.tar.gz"
+curl -fLO "$base/SHA256SUMS"
+sha256sum -c SHA256SUMS && docker load -i kashka-cpu-linux-amd64.tar.gz
+docker run --rm -v kashka-data:/data ghcr.io/karilaa-dev/kashka-cpu:latest --test
 ```
+
+To use the loaded image with Compose, add `KASHKA_IMAGE=ghcr.io/karilaa-dev/kashka-cpu:latest` to your local `.env` and use `docker compose up -d --no-build --pull never`. Plain Docker and Compose each create their own volume by default.
 
 ## Builds and provenance
 

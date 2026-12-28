@@ -10,9 +10,8 @@ from urllib.request import urlopen
 
 REVISION = "a8dccb0ffb5638802d15e43313d5318ce6b9e680"
 WEIGHTS = "model/model.safetensors"
-ORIGINAL_ONLY = {
+REFERENCE_ONLY = {
     "engine.py",
-    "setup_kashka.py",
     "model/generation_config.json",
     "model/merges.txt",
     "model/special_tokens_map.json",
@@ -66,12 +65,12 @@ def fetch(name, path):
             time.sleep(2**attempt)
 
 
-def prepare(root: Path, *, original=False):
-    cache = root if original else root / REVISION
+def prepare(root: Path, *, reference=False):
+    cache = root if reference else root / REVISION
     for name, expected in DIGESTS.items():
-        if original and name == WEIGHTS:
+        if reference and name == WEIGHTS:
             continue
-        if not original and name in ORIGINAL_ONLY:
+        if not reference and name in REFERENCE_ONLY:
             continue
         path = cache / name
         if not path.is_file() or digest(path) != expected:
@@ -79,26 +78,17 @@ def prepare(root: Path, *, original=False):
     return cache
 
 
-def load_client(cache: Path, work: Path):
+def load_answer(cache: Path, work: Path):
     # Never put the writable download cache on sys.path. Copy only pinned
     # Python sources to a private directory, without any cached bytecode.
     for name, expected in DIGESTS.items():
-        if not name.endswith(".py") or name in ORIGINAL_ONLY:
+        if not name.endswith(".py") or name in REFERENCE_ONLY:
             continue
         source = (cache / name).read_bytes()
         if hashlib.sha256(source).hexdigest() != expected:
             raise ValueError(f"SHA-256 mismatch for {name}")
-        if name == "bot.py":
-            # Keep the Discord class and its event handlers. Our CLI handles
-            # configuration, model preparation and the ONNX session instead.
-            source = source.split(b"\ndef main():", 1)[0]
-            source = source.replace(
-                b"from setup_kashka import settings, ensure_model\n", b""
-            )
-            source = source.replace(b"import torch\n", b"")
-            source = source.replace(b"from engine import load\n", b"")
         (work / name).write_bytes(source)
     sys.path.append(str(work))
-    import bot
+    from gpt_dialog import answer
 
-    return bot
+    return answer

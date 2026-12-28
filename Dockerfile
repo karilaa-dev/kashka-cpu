@@ -1,14 +1,13 @@
-# Optional unmodified client. Its own setup downloads the model on first use.
-FROM python:3.11-slim-bookworm AS original
+# Only the parity test uses this PyTorch stage.
+FROM python:3.11-slim-bookworm AS reference
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-WORKDIR /original
+WORKDIR /reference
 RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 \
-    && python -m pip install --no-cache-dir transformers==4.55.4 discord.py==2.7.1 pymorphy3==2.0.6 numpy==2.2.6 \
-    && chown 10001:10001 /original
+    && python -m pip install --no-cache-dir transformers==4.55.4 numpy==2.2.6 \
+    && chown 10001:10001 /reference
 COPY app/upstream.py app/upstream.sha256 /tools/
 USER 10001:10001
-RUN PYTHONPATH=/tools python -c "from pathlib import Path; from upstream import prepare; prepare(Path.cwd(), original=True)"
-ENTRYPOINT ["python", "bot.py"]
+RUN PYTHONPATH=/tools python -c "from pathlib import Path; from upstream import prepare; prepare(Path.cwd(), reference=True)"
 
 FROM python:3.11-slim-bookworm AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
@@ -17,7 +16,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt \
     && python -m pip check \
-    && python -c "import onnxruntime, onnx, discord, pymorphy3, tokenizers" \
+    && python -c "import onnxruntime, onnx, aiohttp, pymorphy3, tokenizers" \
     && mkdir -p /data && chown 10001:10001 /data
 COPY app/ /app/
 USER 10001:10001

@@ -1,9 +1,7 @@
-"""CLI for preparing, testing and running the CPU Discord client."""
+"""CLI for preparing, testing and running the CPU inference service."""
 
 import argparse
-import asyncio
 import os
-import re
 import resource
 import statistics
 import tempfile
@@ -13,18 +11,6 @@ from pathlib import Path
 
 import upstream
 from tune import thread_limit, tune
-
-
-def settings():
-    token = os.environ.get("DISCORD_TOKEN", "").strip()
-    channels = [
-        item.strip() for item in os.environ.get("KASHKA_CHANNELS", "").split(",")
-    ]
-    if not token or re.search(r"""[\s'"]""", token):
-        raise SystemExit("Set DISCORD_TOKEN to the bot token.")
-    if not all(re.fullmatch("[1-9][0-9]{15,19}", item) for item in channels):
-        raise SystemExit("Set KASHKA_CHANNELS to comma-separated Discord channel IDs.")
-    return token, {int(item) for item in channels}
 
 
 def benchmark(pair):
@@ -51,10 +37,8 @@ def main():
     group.add_argument(
         "--prepare", action="store_true", help="verify and cache upstream files"
     )
-    group.add_argument(
-        "--test", action="store_true", help="test the model without Discord"
-    )
-    group.add_argument("--prompt", help="generate one answer without Discord")
+    group.add_argument("--test", action="store_true", help="test the model offline")
+    group.add_argument("--prompt", help="generate one answer offline")
     group.add_argument(
         "--benchmark", action="store_true", help="time fixed-length generation"
     )
@@ -62,15 +46,16 @@ def main():
         "--tune", action="store_true", help="benchmark thread counts and CPU placement"
     )
     args = parser.parse_args()
+    api_key = os.environ.get("KASHKA_API_KEY", "").strip()
     if not (
-        args.tune
+        api_key
+        or args.tune
         or args.prepare
         or args.test
         or args.benchmark
         or args.prompt is not None
     ):
-        api_key = os.environ.get("KASHKA_API_KEY", "").strip()
-        discord = settings() if os.environ.get("DISCORD_TOKEN") or not api_key else None
+        parser.error("Set KASHKA_API_KEY to a private bearer token to serve requests.")
     threads = os.environ.get("KASHKA_THREADS", "4")
     if not threads.isdigit() or not 1 <= int(threads) <= 256:
         parser.error("KASHKA_THREADS must be an integer from 1 to 256")
@@ -91,7 +76,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        bot = upstream.load_client(cache, work)
+        answer = upstream.load_answer(cache, work)
         pair = load(cache / "model", threads)
         print(f"ONNX Runtime · CPU · FP32 · {threads} threads")
         if args.benchmark:
@@ -106,17 +91,19 @@ def main():
                 raise SystemExit(
                     f"Unexpected token IDs for the reference prompt: {ids}"
                 )
-            print("Кашка —", bot.answer(*pair, [], "привет, как дела?"))
+            print("Кашка —", answer(*pair, [], "привет, как дела?"))
         elif args.prompt is not None:
-            print(bot.answer(*pair, [], args.prompt[:400]))
-        elif api_key:
-            from api import serve
-
-            asyncio.run(serve(api_key, bot, pair, discord))
+            print(answer(*pair, [], args.prompt[:400]))
         else:
-            token, channels = discord
-            print("Connecting to Discord…")
-            bot.Kashka(channels, pair).run(token)
+            from aiohttp import web
+            from api import create_app
+
+            web.run_app(
+                create_app(api_key, answer, pair),
+                host="0.0.0.0",
+                port=8000,
+                access_log=None,
+            )
 
 
 if __name__ == "__main__":

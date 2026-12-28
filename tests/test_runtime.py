@@ -1,13 +1,11 @@
 import hashlib
 import io
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import engine
-import main
 import numpy as np
 import upstream
 
@@ -60,22 +58,3 @@ class EngineTests(unittest.TestCase):
         ids, p = engine.distribution(np.arange(100, dtype=np.float32), [0], [])
         self.assertEqual(ids.tolist(), [97, 98, 99])
         self.assertAlmostEqual(sum(p), 1)
-
-    def test_invalid_channels(self):
-        with (
-            patch.dict(
-                os.environ, {"DISCORD_TOKEN": "test", "KASHKA_CHANNELS": "1,wrong"}
-            ),
-            self.assertRaisesRegex(SystemExit, "KASHKA_CHANNELS"),
-        ):
-            main.settings()
-
-    def test_channel_list(self):
-        with patch.dict(
-            os.environ,
-            {
-                "DISCORD_TOKEN": "test",
-                "KASHKA_CHANNELS": "1234567890123456, 2345678901234567",
-            },
-        ):
-            self.assertEqual(main.settings()[1], {1234567890123456, 2345678901234567})

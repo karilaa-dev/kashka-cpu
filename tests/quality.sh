@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Test both engines with the same weights, isolated from Discord and the network.
+# Test both engines with the same weights, with networking disabled during inference.
 set -euo pipefail
 image="${1:-kashka-cpu:local}"
 cache="${2:-kashka-quality}"
-docker build --target original -t kashka-cpu:original .
+docker build --target reference -t kashka-cpu:reference .
 docker run --rm -v "$cache:/data" "$image" --prepare
 shared=(--rm --network none -v "$cache:/data:ro" -v "$PWD/tests:/tests:ro")
-docker run "${shared[@]}" --memory 3g --cpus 2 "$image" --test
+docker run "${shared[@]}" --memory 3g -e KASHKA_THREADS=2 "$image" --test
 
-docker run "${shared[@]}" -e PYTHONPATH=/original --entrypoint sh kashka-cpu:original -ec '
+docker run "${shared[@]}" -e PYTHONPATH=/reference --entrypoint sh kashka-cpu:reference -ec '
     ln -s /data/*/model/model.safetensors model/
     python /tests/parity.py reference /tmp/reference.json
     cat /tmp/reference.json

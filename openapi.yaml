@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Kashka CPU
-  version: 1.2.0
+  version: 2.0.0
   description: Stateless text completions with the original Kashka dialogue filters.
 servers:
   - url: http://127.0.0.1:8000

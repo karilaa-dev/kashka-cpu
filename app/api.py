@@ -160,10 +160,10 @@ async def stream_response(request, meta, text, reason, usage, include_usage):
     return response
 
 
-def create_app(key, answer, pair, lock=None):
+def create_app(key, answer, pair):
     if not key:
         raise InvalidRequest("KASHKA_API_KEY is required.")
-    lock = lock or asyncio.Lock()
+    lock = asyncio.Lock()
     waiting = 0
 
     @web.middleware
@@ -249,20 +249,3 @@ def create_app(key, answer, pair, lock=None):
     app.router.add_get("/v1/models/{name}", model)
     app.router.add_post("/v1/chat/completions", chat)
     return app
-
-
-async def serve(key, bot, pair, discord):
-    client = bot.Kashka(discord[1], pair) if discord else None
-    app = create_app(key, bot.answer, pair, client.lock if client else None)
-    runner = web.AppRunner(app, access_log=None)
-    await runner.setup()
-    try:
-        await web.TCPSite(runner, "0.0.0.0", 8000).start()
-        print("Kashka Chat Completions listening on port 8000")
-        if client is None:
-            await asyncio.Event().wait()
-        else:
-            async with client:
-                await client.start(discord[0])
-    finally:
-        await runner.cleanup()
